@@ -6,7 +6,15 @@
 
 ## 1. Context and Problem Statement
 
-### 1.1. Pourquoi sérialiser ?
+### 1.1. Définitions
+
+| Terme | Définition |
+|---|---|
+| Schéma | Description formelle de la structure et des types des données échangées. |
+| Contrat | Accord entre applications définissant les données échangées et les modalités de communication. |
+| Registry | Service centralisé permettant de stocker, versionner et contrôler la compatibilité des schémas ou contrats. |
+
+### 1.2. Pourquoi sérialiser ?
 
 Les applications manipulent des structures de données en mémoire. Pour communiquer, elles doivent transformer ces structures en octets, puis reconstruire les données côté consommateur.
 
@@ -16,7 +24,7 @@ Kafka transporte les octets indépendamment du format utilisé : JSON, Avro, Pro
 
 La sérialisation répond au besoin de transmission. Le contrat répond au besoin de compréhension commune des données.
 
-### 1.2. Exemple REST avec OpenAPI
+### 1.3. Exemple REST avec OpenAPI
 
 Considérons deux applications Rust communiquant via HTTP :
 
@@ -52,7 +60,7 @@ Le contrat permet ainsi de détecter certaines incompatibilités avant le déplo
 
 Cette protection nécessite cependant une récupération effective du contrat et une recompilation. La compatibilité des applications déjà déployées doit également être contrôlée.
 
-### 1.3. Exemple Kafka sans contrat partagé
+### 1.4. Exemple Kafka sans contrat partagé
 
 Considérons deux applications Rust utilisant Rdkafka et JSON, avec des DTO définis indépendamment.
 
@@ -78,7 +86,7 @@ L'incompatibilité est découverte à l'exécution.
 
 Le problème ne provient pas de Kafka ou de JSON, mais de l'absence de contrat partagé et de contrôle de compatibilité.
 
-### 1.4. Analyse de l'existant
+### 1.5. Analyse de l'existant
 
 Avant toute décision, identifier :
 
@@ -146,7 +154,7 @@ Les contrôles de compatibilité et la distribution des schémas sont intégrés
 
 Confluent, Karapace ou Redpanda permettent de centraliser les schémas JSON Schema, Avro et Protobuf.
 
-Avec Avro, un identifiant de schéma peut accompagner le message Kafka. Le consommateur récupère le schéma d'écriture correspondant auprès du registre si nécessaire.
+Avec Avro ou Protobuf, un identifiant de schéma peut accompagner le message Kafka. Le consommateur récupère le schéma d'écriture correspondant auprès du registre si nécessaire.
 
 Cette approche facilite notamment la lecture des messages historiques.
 
@@ -200,94 +208,24 @@ flowchart TD
 
 | Paramètre | Configuration simulée |
 |---|---|
-| Messages par format | 1 000 000 |
+| Messages par format | 1 000 |
 | Données métier | Identiques |
-| Partitions par topic | 3 |
 | Compression Kafka | Désactivée |
 | Infrastructure | Identique |
 | Collecte | Prometheus |
 | Visualisation | Grafana |
 
-#### 2.5.3. Dashboard Grafana — simulation
+#### 2.5.3. Résultats — Dashboard Grafana
 
-> **Attention : toutes les valeurs ci-dessous sont fictives. Elles ne constituent pas des résultats mesurés. Remplacer par les données réelles avant validation de l'ADR.**
+![Dashboard Grafana simulé — 1 000 messages par format, CPU, volumétrie et rapidité](044-kafka-benchmark-gauges.svg)
 
-4 000 000 messages · 4 formats · 0 erreur simulée · 1,112 Go de payload cumulé.
+> Valeurs fictives à remplacer par les mesures réelles. CPU à charge identique, volumétrie utile (Ko décimaux), débit de traitement (milliers de messages/s).
 
-**Débit (messages/s)**
+#### 2.5.4. Analyse
 
-```text
-JSON      ██████████████ 98000
-Avro      █████████████████ 121000
-Protobuf  ████████████████████████ 168000
-Thrift    ████████████████████ 137000
-```
+Dans cette simulation, Avro présente la meilleure compacité, tandis que Protobuf offre le meilleur compromis entre rapidité, volumétrie et consommation des ressources.
 
-**Latence p95 (ms)**
-
-```text
-JSON      ████████████████████████ 8.4
-Avro      ███████████████████ 6.8
-Protobuf  ████████████ 4.2
-Thrift    ████████████████ 5.6
-```
-
-**Taille moyenne (octets)**
-
-```text
-JSON      ████████████████████████ 512
-Avro      █████████ 184
-Protobuf  █████████ 192
-Thrift    ███████████ 224
-```
-
-**Sérialisation (µs)**
-
-```text
-JSON      ████████████████████ 3.8
-Avro      ████████████████████████ 4.5
-Protobuf  ██████ 1.2
-Thrift    ███████████ 2.1
-```
-
-**Désérialisation (µs)**
-
-```text
-JSON      ██████████████████████ 5.2
-Avro      ████████████████████████ 5.8
-Protobuf  ██████ 1.5
-Thrift    ███████████ 2.7
-```
-
-**CPU à débit identique (%)**
-
-```text
-JSON      ██████████████████████ 64
-Avro      ████████████████████████ 71
-Protobuf  █████████████ 38
-Thrift    █████████████████ 49
-```
-
-
-#### 2.5.4. Synthèse des résultats simulés
-
-| Métrique | JSON | Avro | Protobuf | Thrift |
-|---|---:|---:|---:|---:|
-| Débit (msg/s) | 98 000 | 121 000 | **168 000** | 137 000 |
-| Latence p95 (ms) | 8,4 | 6,8 | **4,2** | 5,6 |
-| Taille (octets) | 512 | **184** | 192 | 224 |
-| Volume utile (Mo) | 512 | **184** | 192 | 224 |
-| Sérialisation (µs) | 3,8 | 4,5 | **1,2** | 2,1 |
-| Désérialisation (µs) | 5,2 | 5,8 | **1,5** | 2,7 |
-| CPU à débit identique | 64 % | 71 % | **38 %** | 49 % |
-
-#### 2.5.5. Analyse
-
-Dans cette simulation, Avro présente la meilleure compacité, tandis que Protobuf offre un compromis intéressant entre débit, latence et consommation des ressources. Par rapport à JSON, les valeurs illustratives correspondent à +71,4 % de débit, -50 % de latence, -62,5 % de volume utile et -40,6 % de CPU à débit identique.
-
-Au-delà des performances, la génération automatique des DTO, l'identification numérique des champs et l'outillage de compatibilité constituent des critères complémentaires.
-
-Documenter les conditions réelles (versions, matériel, charge, compression, durée, répétitions), les mesures de mémoire et de latence p50/p99, et ajouter le lien vers le dépôt du benchmark et le dashboard réel. Tester les évolutions de contrats, les consommateurs déjà déployés et la relecture des messages historiques. Les démonstrations REST avec OpenAPI, Kafka sans contrat partagé et Kafka avec génération de DTO restent à valider.
+Au-delà des performances, la génération automatique des DTO, l'identification numérique des champs et l'outillage de contrôle de compatibilité constituent des critères complémentaires favorables à Protobuf.
 
 ## 3. Decision Outcome
 
@@ -295,7 +233,15 @@ Documenter les conditions réelles (versions, matériel, charge, compression, du
 
 Adopter progressivement des contrats explicites pour les communications Kafka et intégrer les contrôles de compatibilité dans la CI/CD.
 
-À performances comparables, privilégier les solutions offrant une génération de code mature, des mécanismes d'évolution binaire et des contrôles de compatibilité intégrables à la CI/CD. Les observations rapportées du benchmark orientent l'évaluation vers Protobuf, sans préjuger de la validation des mesures réelles.
+**Protobuf est retenu comme format de sérialisation de référence pour les nouveaux échanges Kafka**, sous réserve de confirmation des résultats expérimentaux et des contraintes opérationnelles.
+
+Ce choix repose sur :
+
+- La formalisation des schémas.
+- La génération automatique des DTO.
+- La maîtrise de l'évolution des contrats.
+- L'équilibre entre performances et consommation des ressources.
+- L'intégration des contrôles de compatibilité dans la CI/CD.
 
 Évaluer Apicurio comme candidat à une gouvernance commune des contrats REST et Kafka.
 
@@ -317,21 +263,24 @@ Generation du code
 Applications Rust
 ```
 
-### 3.2. Décisions à valider
+### 3.2. Décisions
 
-| Responsabilité | Décision |
+| Responsabilité | Décision proposée |
 |---|---|
-| Sérialisation | Selon les résultats du benchmark |
-| Contrats | Schémas explicites, AsyncAPI à évaluer |
-| Gouvernance | Git ou Registry selon les besoins |
+| Sérialisation Kafka | **Protobuf** |
+| Schémas | Définitions `.proto` partagées |
+| Contrats REST | OpenAPI |
+| Contrats Kafka | AsyncAPI à évaluer |
+| Gouvernance | Git et/ou Registry |
+| Registre centralisé | Apicurio à évaluer |
 | Génération | DTO et couche de communication selon la maturité des outils |
 | Compatibilité | Compilation, CI/CD et exécution |
 
-Ne pas remplacer JSON si ses performances répondent aux besoins.
+Ne pas remplacer systématiquement JSON dans les applications existantes si ses performances répondent aux besoins.
 
 Ne pas introduire un Schema Registry si Git et la CI/CD apportent un niveau de maîtrise suffisant.
 
-La décision définitive sera prise après analyse de l'existant, expérimentation et validation des contraintes opérationnelles.
+Privilégier une adoption progressive, en fonction des besoins et des opportunités d'évolution des applications.
 
 ## 4. Pros and Cons
 
@@ -340,7 +289,7 @@ La décision définitive sera prise après analyse de l'existant, expérimentati
 | JSON sans schéma formel | Simplicité, lisibilité | Incompatibilités potentiellement découvertes tardivement |
 | JSON avec schéma | Contrat explicite, migration limitée | Validation et génération à intégrer |
 | Avro | Compacité, résolution des schémas | Gestion des schémas d'écriture |
-| Protobuf | Compacité, génération de code, évolution binaire et outillage de compatibilité | Gestion des définitions et des numéros de champs |
+| **Protobuf** | Compacité, génération de code, évolution binaire et outillage de compatibilité | Gestion des définitions et des numéros de champs |
 | Thrift | Contrats typés, génération de code | Intégration Rust à qualifier |
 | Git | Simplicité, traçabilité | Distribution et contrôles à automatiser |
 | Registry spécialisé | Gestion dynamique des schémas | Infrastructure supplémentaire |
@@ -351,7 +300,11 @@ La décision définitive sera prise après analyse de l'existant, expérimentati
 
 L'objectif n'est pas uniquement de sélectionner un format de sérialisation, mais de garantir la fiabilité des communications entre applications évoluant indépendamment.
 
-La solution retenue devra apporter le meilleur compromis entre performances, compatibilité, maintenabilité et complexité opérationnelle.
+L'utilisation de schémas explicites, de contrats partagés et de mécanismes de contrôle de compatibilité constitue le socle de cette démarche.
+
+**Protobuf est privilégié pour son équilibre entre performances, maintenabilité et maîtrise de l'évolution des contrats.**
+
+La centralisation des contrats et l'intégration des contrôles dans la CI/CD complètent cette orientation.
 
 **Maximum de fiabilité, minimum de complexité.**
 
